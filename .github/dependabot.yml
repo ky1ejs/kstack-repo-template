@@ -1,0 +1,26 @@
+# Source: https://raw.githubusercontent.com/ky1ejs/kstack/main/plugins/engineering/templates/github/dependabot.yml. check-copies.sh compares a repo's copy with it.
+# Copy to .github/dependabot.yml. Keep the github-actions entry in every repo:
+# it is what moves the commit SHAs that workflows pin actions to. Add one entry
+# per package manager the repo uses.
+#
+# The review gate passes Dependabot's minor and patch updates, and the
+# approver app approves them and sets them to auto-merge. Majors, and every
+# GitHub Actions update, wait for a person: a major to adopt what it makes
+# possible, an action because its code runs with this repo's secrets. See
+# github.md in the engineering rules (Dependencies), and dependency-updates.md
+# for the procedure that works them.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Wait seven days before proposing a new release, so a release that is
+    # pulled or found to be compromised in its first days never reaches a PR.
+    # Unset, Dependabot waits only three days, so keep this on every entry.
+    # Security updates ignore it and arrive at once.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
