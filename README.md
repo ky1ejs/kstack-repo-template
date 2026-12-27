@@ -35,7 +35,7 @@ The template assumes no stack. It names no app, service or platform: each repo l
 - A PR runs only the targets whose `paths` it changes. A push to main runs every target.
 - A change under `.github/` or `scripts/`, to a file in the top folder, or to a `shared` path runs every target. List an API schema's folder under `shared`.
 - A change to `*.md` or `docs/` alone runs nothing, unless the file is in a target's `paths` or in `shared`.
-- CI fails while a tracked file sits in a folder that no target, `shared` or `ignored` entry covers. While the map has no target, code in the top folder or `scripts/` fails too, so the first PR that adds code also adds its target.
+- CI fails while a tracked file sits in a folder that no target, `shared` or `ignored` entry covers. While the map has no target, code in the top folder or `scripts/` fails too, so the first PR that adds code also adds its target. `docs/` and top folders whose name starts with a dot are exempt: give code there a target yourself.
 - CI fails while an entry in `paths` or `shared` matches no tracked file.
 - CI fails while `.github/labeler.yml` is behind the map.
 
