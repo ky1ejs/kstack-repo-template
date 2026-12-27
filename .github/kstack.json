@@ -1,0 +1,50 @@
+{
+  "versions": {
+    "engineering": "0.22.0"
+  },
+  "managed": {
+    ".github/pull_request_template.md": {
+      "source": "plugins/engineering/templates/github/pull_request_template.md",
+      "hash": "fb8ceb46b1733e6a265a91d53d1043c489460229"
+    },
+    ".github/release.yml": {
+      "source": "plugins/engineering/templates/github/release.yml",
+      "hash": "fb99d29792c308c51fabee1ae7f23291a6e16009"
+    },
+    ".github/scripts/affected.sh": {
+      "source": "plugins/engineering/templates/github/scripts/affected.sh",
+      "hash": "e7ebdb18c0ed23094972f919315181b7accf468c"
+    },
+    ".github/scripts/kstack-check.sh": {
+      "source": "plugins/engineering/templates/github/scripts/kstack-check.sh",
+      "hash": "14fca4c5a3bccc918702756f041ee4b55a622bc9"
+    },
+    ".github/scripts/review-gate.cjs": {
+      "source": "plugins/engineering/templates/github/scripts/review-gate.cjs",
+      "hash": "21fd0b90c97e4aadd4ba6e06183417c35ef0921b"
+    },
+    ".github/workflows/ci.yml": {
+      "source": "plugins/engineering/templates/affected-ci.yml",
+      "hash": "4271eafc25bb5201aecf1ac71417fafc6a8229b0"
+    },
+    ".github/workflows/pr-events.yml": {
+      "source": "plugins/engineering/templates/github/workflows/pr-events.yml",
+      "hash": "1f6d4b8d2bd41d815551b694e43553af1c49a925"
+    },
+    ".github/workflows/pr-labels.yml": {
+      "source": "plugins/engineering/templates/github/workflows/pr-labels.yml",
+      "hash": "89faccbc468c57b99dc83980b52570c2dff7c34c"
+    },
+    ".github/workflows/review-gate.yml": {
+      "source": "plugins/engineering/templates/github/workflows/review-gate.yml",
+      "hash": "0b8d6e262e80c1cf0e306193216673b5ac694412"
+    }
+  },
+  "owned": [
+    ".github/dependabot.yml",
+    ".github/labeler.yml",
+    ".github/targets.json",
+    "AGENTS.md",
+    "README.md"
+  ]
+}
