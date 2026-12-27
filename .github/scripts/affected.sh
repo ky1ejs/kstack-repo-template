@@ -4,14 +4,15 @@
 # `changes` job (workflows/ci.yml). See any-tech.md in the engineering rules
 # (CI): a pull request tests only the targets its change affects.
 #
-#   git diff --name-only --no-renames <base> HEAD | affected.sh
+#   git -c core.quotePath=false diff --name-only --no-renames <base> HEAD | affected.sh
 #       prints the targets the changed paths affect, as the JSON list the
 #       workflow's matrix reads
 #   affected.sh --all
 #       prints every target (a push to the default branch)
-#   git ls-files | affected.sh --check
-#       exits 1 and names each tracked path the map doesn't cover, and a
-#       generated .github/labeler.yml that the map has moved on from
+#   git -c core.quotePath=false ls-files | affected.sh --check
+#       exits 1 and names each tracked path the map doesn't cover, each entry
+#       in `paths` or `shared` that no tracked path matches, and a generated
+#       .github/labeler.yml that the map has moved on from
 #   affected.sh --labeler
 #       prints .github/labeler.yml for the map: one label per target, plus ci
 #   --map FILE
@@ -51,6 +52,10 @@
 #   5. anything else is unmapped. A changed one runs every target, so a
 #      missed dependency costs runner time, not a broken merge. --check fails
 #      on a tracked one, so new code can't sit where no target tests it.
+# While the map has no target, "every target" tests nothing. So --check then
+# also fails on a file in the top folder or under scripts/, other than *.md, a
+# name starting with a dot, and LICENSE, COPYING or NOTICE (with or without an
+# extension). Add the first target, or list the file in `ignored`.
 #
 # Give git's output unquoted: git -c core.quotePath=false. A path git still
 # quotes (one with a tab, a newline, a quote or a backslash in its name)
@@ -69,6 +74,7 @@ usage() {
 HERE=$(cd "$(dirname "$0")" && pwd)
 MAP="$(dirname "$HERE")/targets.json"
 MODE=affected
+TAB=$(printf '\t')
 while [ $# -gt 0 ]; do
   case "$1" in
     --all) MODE=all ;;
@@ -119,7 +125,7 @@ PROBLEMS=$(jq -r '
             else
               (if (.name | type) != "string" or (.name | test("^[A-Za-z0-9][A-Za-z0-9._-]*$") | not)
                 then "\($where): \"name\" must be letters, digits, dots, underscores and hyphens"
-                elif .name == "ci" or .name == "changes"
+                elif (.name | ascii_downcase) as $n | $n == "ci" or $n == "changes"
                 then "\($where): \"name\" is \(.name), which a job of the workflow already uses"
                 else empty end),
               (if (has("paths") | not) or (.paths | length) == 0 or (.paths | is_paths | not)
@@ -196,14 +202,15 @@ ENTRIES=$(jq -r '
   (.targets | to_entries[] | .key as $i | .value.paths[] | "T\t\($i)\t\(.)")' "$MAP")
 
 # Reads the entries, then the paths on stdin. Prints "T <index>" for each
-# target a path affects, "ALL" when one affects every target, and
-# "U <path>" for each unmapped path.
+# target a path affects, "ALL" when one affects every target, "U <path>" for
+# each unmapped path and, for --check, "E <index> <entry>" for each entry no
+# path matches (the index is empty for a shared one).
 READING=$(
   {
     printf '%s\n' "$ENTRIES"
     echo "---"
     cat
-  } | awk '
+  } | awk -v check="$([ "$MODE" = check ] && echo 1)" -v targets="$(jq '.targets | length' "$MAP")" '
     BEGIN { FS = "\t"; n = 0; paths = 0 }
     function under(f, e,   len, tail) {
       len = length(e)
@@ -219,6 +226,7 @@ READING=$(
     $0 == "" { next }
     {
       f = $0; hit = 0
+      if (check) for (i = 0; i < n; i++) if (!used[i] && under(f, entry[i])) used[i] = 1
       for (i = 0; i < n; i++) if (kind[i] == "I" && under(f, entry[i])) { hit = 1; break }
       if (hit) next
       for (i = 0; i < n; i++) {
@@ -229,10 +237,14 @@ READING=$(
       }
       if (hit) next
       if (f ~ /\.md$/ || substr(f, 1, 5) == "docs/") next
+      if (check && targets == 0 && substr(f, 1, 1) != "." && f !~ /^(LICENSE|COPYING|NOTICE)(\.[a-z]+)?$/) { print "U " f; next }
       if (index(f, "/") == 0 || substr(f, 1, 1) == "." || substr(f, 1, 8) == "scripts/") { all = 1; next }
       print "U " f
     }
-    END { if (all) print "ALL" }'
+    END {
+      if (all) print "ALL"
+      if (check) for (i = 0; i < n; i++) if (kind[i] != "I" && !used[i]) print "E " target[i] "\t" entry[i]
+    }'
 ) || { echo "affected: couldn't read the paths" >&2; exit 2; }
 
 UNMAPPED=$(printf '%s\n' "$READING" | sed -n 's/^U //p')
@@ -244,12 +256,24 @@ if [ "$MODE" = check ]; then
     echo "affected: these paths are in no target's paths, and not in shared or ignored, in $MAP:" >&2
     # The top two folders of each, so a new app's thousand files are one line.
     printf '%s\n' "$UNMAPPED" | awk -F/ '
-      { key = (NF > 2) ? $1 "/" $2 "/" : $1 "/"; if (!(key in count)) order[++m] = key; count[key]++ }
+      { key = (NF > 2) ? $1 "/" $2 "/" : (NF == 2) ? $1 "/" : $1; if (!(key in count)) order[++m] = key; count[key]++ }
       END { for (i = 1; i <= m; i++) printf "  %s (%d %s)\n", order[i], count[order[i]], count[order[i]] == 1 ? "file" : "files" }' >&2
-    echo "affected: add each folder to the target that builds from it, or a new target with its test and dead-code commands." >&2
+    echo "affected: add each one to the target that builds from it, or a new target with its test and dead-code commands." >&2
   fi
+  UNUSED=$(printf '%s\n' "$READING" | sed -n 's/^E //p')
+  if [ -n "$UNUSED" ]; then
+    FAILED=1
+    echo "affected: these entries in $MAP match no tracked file:" >&2
+    printf '%s\n' "$UNUSED" | while IFS= read -r line; do
+      where=${line%%"$TAB"*}
+      if [ -n "$where" ]; then where=$(jq -r --argjson i "$where" '.targets[$i].name' "$MAP"); else where=shared; fi
+      echo "  \"${line#*"$TAB"}\" in $where" >&2
+    done
+    echo "affected: a folder ends in /. Correct each entry, or remove it if its files are gone." >&2
+  fi
+  # An empty file is what a refused --labeler run leaves, not labels kept by hand.
   LABELS="$(dirname "$MAP")/labeler.yml"
-  if [ -f "$LABELS" ] && head -n 1 "$LABELS" | grep -q '^# Generated '; then
+  if [ -f "$LABELS" ] && { [ ! -s "$LABELS" ] || head -n 1 "$LABELS" | grep -q '^# Generated '; }; then
     if [ "$(labeler)" != "$(tr -d '\r' <"$LABELS")" ]; then
       FAILED=1
       echo "affected: $LABELS is behind $MAP. Run: .github/scripts/affected.sh --labeler > .github/labeler.yml" >&2
