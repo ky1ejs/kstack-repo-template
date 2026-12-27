@@ -1,28 +1,15 @@
-# Source: https://raw.githubusercontent.com/ky1ejs/kstack/main/plugins/engineering/templates/github/labeler.yml. check-copies.sh compares a repo's copy with it.
-# Labels each pull request with the platforms and services it changes. Read by
-# actions/labeler from workflows/pr-labels.yml. See github.md in the engineering
-# rules (Pull request labels).
+# Generated from .github/targets.json by .github/scripts/affected.sh --labeler.
+# Do not edit it. Change the map, then run:
+#   .github/scripts/affected.sh --labeler > .github/labeler.yml
+# CI fails while the two differ. To keep labels by hand, delete the first line;
+# CI then leaves this file alone.
 #
-# One label per platform or service, named after it, plus ci for .github/.
-# Replace the examples below with the repo's own folders. Every label here
-# must exist in the repo before the labeler runs: its token can't create one.
-#
-# Use only changed-files rules. The labeler runs from workflow_run, which
-# carries no pull request event, so head-branch and base-branch rules never
-# match. A change to this file takes effect once it is on the default branch.
-
-backend:
-  - changed-files:
-      - any-glob-to-any-file: 'backend/**'
-
-ios:
-  - changed-files:
-      - any-glob-to-any-file: 'ios/**'
-
-web:
-  - changed-files:
-      - any-glob-to-any-file: 'web/**'
+# Labels each pull request with the targets it changes, plus ci for .github/.
+# Read by actions/labeler from workflows/pr-labels.yml, as it is on the default
+# branch. Every label here must exist in the repo before the labeler runs: its
+# token cannot create one. See github.md in the engineering rules (Pull request
+# labels).
 
 ci:
   - changed-files:
-      - any-glob-to-any-file: '.github/**'
+      - any-glob-to-any-file: ['.github/**']
