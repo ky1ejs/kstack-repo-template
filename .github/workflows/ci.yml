@@ -1,0 +1,123 @@
+# Source: https://raw.githubusercontent.com/ky1ejs/kstack/main/plugins/engineering/templates/affected-ci.yml. check-copies.sh compares a repo's copy with it.
+# CI that builds and tests only the targets a pull request affects, and every
+# target on a push to the default branch. See any-tech.md in the engineering
+# rules (CI) and github.md (GitHub Actions).
+#
+# start-repo.sh installs it in a new repo. To adopt it in another one, copy it to
+# .github/workflows/ci.yml, templates/github/scripts/affected.sh to
+# .github/scripts/ and templates/github/targets.json to .github/. Then:
+#   - Name the repo's targets in .github/targets.json: each one's paths,
+#     runner, test command and dead code command. affected.sh's header has the
+#     format. This file names no target, so adding one changes no workflow.
+#   - Require the `ci` job in the default branch's ruleset in place of the
+#     target jobs. A target job that didn't run counts as passing; `ci` fails
+#     when one failed. Also require any check that runs outside this workflow,
+#     such as the API breaking-change check, or a pull request can merge
+#     before it finishes.
+#
+# If the build tool already knows the dependency graph (Nx, Turborepo, Bazel),
+# use its affected command in place of the map.
+
+name: CI
+
+# No paths: or paths-ignore: here. A workflow its path filter skips reports no
+# checks, and a required check from it then waits forever.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# bash on every runner: a Windows one defaults to PowerShell, where $COMMAND
+# is empty, so a target would pass without running its commands. Naming it also
+# turns on pipefail, so a failed `git ls-files` can't pass the path check.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      targets: ${{ steps.affected.outputs.targets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # On a pull request GitHub checks out a merge commit whose first
+          # parent is the base branch; depth 2 brings that parent.
+          fetch-depth: 2
+          persist-credentials: false
+      # Fails on a tracked path in no target, so new code can't sit where
+      # nothing tests it, and on labels behind the map. In a repo made from the
+      # starter, also on an edit to a file kstack owns and the other rules in
+      # kstack-check.sh's header.
+      - name: Repo files
+        run: |
+          if [ -f .github/kstack.json ] || [ -f .github/scripts/kstack-check.sh ]; then
+            .github/scripts/kstack-check.sh
+          else
+            git -c core.quotePath=false ls-files | .github/scripts/affected.sh --check
+          fi
+      - name: Find affected targets
+        id: affected
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # --no-renames lists a moved file's old path as well as its new one,
+            # so moving a file out of a target still runs that target.
+            files=$(git -c core.quotePath=false diff --name-only --no-renames HEAD^1 HEAD) || { echo "can't diff against the base branch"; exit 1; }
+            targets=$(printf '%s\n' "$files" | .github/scripts/affected.sh)
+          else
+            # A push to the default branch tests everything, so a dependency
+            # the map misses shows up on the next merge.
+            targets=$(.github/scripts/affected.sh --all)
+          fi
+          [ -n "$targets" ] || { echo "affected.sh printed no targets list"; exit 1; }
+          echo "targets=$targets" >>"$GITHUB_OUTPUT"
+          echo "targets: $targets"
+
+  # One job per affected target, named after it. An empty matrix is an error,
+  # so the job is skipped when nothing is affected.
+  target:
+    needs: changes
+    if: needs.changes.outputs.targets != '[]'
+    name: ${{ matrix.target.name }}
+    runs-on: ${{ matrix.target.runs-on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.changes.outputs.targets) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The commands come from the map through the environment, never pasted
+      # into the script, and are the ones a person or agent runs locally.
+      - name: Set up, build and test
+        env:
+          COMMAND: ${{ matrix.target.test }}
+        run: bash -euo pipefail -c "$COMMAND"
+      - name: Dead code
+        env:
+          COMMAND: ${{ matrix.target.dead-code }}
+        run: bash -euo pipefail -c "$COMMAND"
+
+  # The one required check. It always runs, and passes only when every job it
+  # needs passed or was skipped.
+  ci:
+    if: always()
+    needs: [changes, target]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every affected target passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in
+              success|skipped) ;;
+              *) echo "a job ended $r"; exit 1 ;;
+            esac
+          done
